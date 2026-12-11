@@ -6,6 +6,12 @@ from sqlalchemy.dialects.postgresql import UUID
 class User(db.Model):
     __tablename__ = "users"
 
+    roles = db.relationship(
+       "UserRole",
+        backref="user",
+        cascade="all, delete-orphan"
+)
+
     user_id = db.Column(
         UUID(as_uuid=True),
         primary_key=True,
