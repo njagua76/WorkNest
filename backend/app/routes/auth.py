@@ -268,3 +268,4 @@ def get_current_user():
             "roles": user_roles
         }
     }), 200
+

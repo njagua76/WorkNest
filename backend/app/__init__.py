@@ -5,7 +5,8 @@ from app.config import Config
 from app.extensions import db, migrate, jwt, cors
 from app.models.user import User
 from app.routes.auth import auth_bp
-
+from app.routes.category import category_bp
+from app.routes.job import job_bp
 
 def create_app():
     # Create the Flask application
@@ -22,6 +23,12 @@ def create_app():
 
     # Register authentication routes
     app.register_blueprint(auth_bp)
+
+    # Register category routes
+    app.register_blueprint(category_bp)
+
+    # Register job routes
+    app.register_blueprint(job_bp)
 
     # Health-check endpoint
     @app.route("/api/health", methods=["GET"])
