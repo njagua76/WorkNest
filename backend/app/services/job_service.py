@@ -139,3 +139,15 @@ def create_job(client_user_id, data):
     except Exception:
         db.session.rollback()
         raise
+
+
+def get_open_jobs():
+    jobs = (
+        db.session.query(Job, Category.category_name)
+        .join(Category, Job.category_id == Category.category_id)
+        .filter(Job.status == "open")
+        .order_by(Job.created_at.desc())
+        .all()
+    )
+
+    return jobs
