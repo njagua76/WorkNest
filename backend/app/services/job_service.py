@@ -151,3 +151,71 @@ def get_open_jobs():
     )
 
     return jobs
+
+def get_job_by_id(job_id):
+    job = Job.query.filter_by(job_id=job_id).first()
+
+    return job
+
+
+def update_job(client_user_id, job_id, data):
+
+    # Check that the request contains valid data
+    if not isinstance(data, dict) or not data:
+        raise ValueError("Provide at least one field to update")
+
+    # Only allow specific fields to be updated
+    allowed_fields = {
+        "title",
+        "description",
+        "category_id",
+        "budget",
+        "job_type",
+        "experience_level",
+        "deadline"
+    }
+
+    # Reject fields that are not allowed
+    unexpected_fields = set(data.keys()) - allowed_fields
+
+    if unexpected_fields:
+        raise ValueError("One or more fields cannot be updated")
+
+    # Find the job
+    job = Job.query.filter_by(job_id=job_id).first()
+
+    if not job:
+        raise LookupError("Job not found")
+
+    # Verify that the current client owns this job
+    if str(job.client_user_id) != str(client_user_id):
+        raise PermissionError("You can only update your own jobs")
+
+    # Prepare the existing job data
+    updated_data = {
+        "title": job.title,
+        "description": job.description,
+        "category_id": str(job.category_id),
+        "budget": str(job.budget),
+        "job_type": job.job_type,
+        "experience_level": job.experience_level,
+        "deadline": job.deadline.isoformat() if job.deadline else None
+    }
+
+    # Replace only the fields supplied by the client
+    updated_data.update(data)
+
+    # Reuse our existing validation function
+    validated_data = validate_job_data(updated_data)
+
+    # Apply the validated changes
+    for field, value in validated_data.items():
+        setattr(job, field, value)
+
+    try:
+        db.session.commit()
+        return job
+
+    except Exception:
+        db.session.rollback()
+        raise
