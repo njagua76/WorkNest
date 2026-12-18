@@ -4,7 +4,9 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 
 from app.services.proposal_service import (
     submit_proposal,
-    get_proposals_for_job)
+    get_proposals_for_job,
+    accept_proposal,
+    reject_proposal)
 from app.utils.decorators import role_required
 
 
@@ -70,3 +72,89 @@ def get_job_proposals(job_id):
 
     except PermissionError as error:
         return jsonify({"error": str(error)}), 403
+
+
+@proposal_bp.route("/<uuid:proposal_id>/accept", methods=["PATCH"])
+@jwt_required()
+@role_required("client")
+def accept_job_proposal(proposal_id):
+
+    client_user_id = get_jwt_identity()
+
+    try:
+        contract = accept_proposal(
+            client_user_id,
+            proposal_id
+        )
+
+        return jsonify({
+            "message": "Proposal accepted and contract created successfully",
+            "contract": {
+                "contract_id": str(contract.contract_id),
+                "proposal_id": str(contract.proposal_id),
+                "job_id": str(contract.job_id),
+                "client_user_id": str(contract.client_user_id),
+                "freelancer_user_id": str(contract.freelancer_user_id),
+                "agreed_amount": str(contract.agreed_amount),
+                "status": contract.status,
+                "start_date": (
+                    contract.start_date.isoformat()
+                    if contract.start_date else None
+                ),
+                "end_date": (
+                    contract.end_date.isoformat()
+                    if contract.end_date else None
+                ),
+                "created_at": (
+                    contract.created_at.isoformat()
+                    if contract.created_at else None
+                )
+            }
+        }), 201
+
+    except LookupError as error:
+        return jsonify({"error": str(error)}), 404
+
+    except PermissionError as error:
+        return jsonify({"error": str(error)}), 403
+
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+
+
+@proposal_bp.route("/<uuid:proposal_id>/reject", methods=["PATCH"])
+@jwt_required()
+@role_required("client")
+def reject_job_proposal(proposal_id):
+
+    client_user_id = get_jwt_identity()
+
+    try:
+        proposal = reject_proposal(
+            client_user_id,
+            proposal_id
+        )
+
+        return jsonify({
+            "message": "Proposal rejected successfully",
+            "proposal": {
+                "proposal_id": str(proposal.proposal_id),
+                "job_id": str(proposal.job_id),
+                "freelancer_user_id": str(
+                    proposal.freelancer_user_id
+                ),
+                "proposed_amount": str(
+                    proposal.proposed_amount
+                ),
+                "status": proposal.status
+            }
+        }), 200
+
+    except LookupError as error:
+        return jsonify({"error": str(error)}), 404
+
+    except PermissionError as error:
+        return jsonify({"error": str(error)}), 403
+
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400

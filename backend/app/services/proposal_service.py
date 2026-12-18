@@ -5,6 +5,7 @@ from app.extensions import db
 from app.models.proposal import Proposal
 from app.models.job import Job
 from app.models.user import User
+from app.models.contract import Contract
 
 
 def validate_proposal_data(data):
@@ -150,3 +151,168 @@ def get_proposals_for_job(client_user_id, job_id):
         })
 
     return results
+
+
+def accept_proposal(client_user_id, proposal_id):
+    """Accept a proposal and create its contract atomically."""
+
+    try:
+        # 1. Find the proposal so we can identify its job.
+        initial_proposal = db.session.get(Proposal, proposal_id)
+
+        if not initial_proposal:
+            raise LookupError("Proposal not found")
+
+        # 2. Lock the job row to prevent two proposals
+        # for the same job being accepted concurrently.
+        job = (
+            db.session.query(Job)
+            .filter_by(job_id=initial_proposal.job_id)
+            .with_for_update()
+            .first()
+        )
+
+        if not job:
+            raise LookupError("Job not found")
+
+        # 3. Verify that the requesting client owns the job.
+        if str(job.client_user_id) != str(client_user_id):
+            raise PermissionError(
+                "You can only accept proposals for your own jobs"
+            )
+
+        # 4. Reload and lock the proposal.
+        proposal = (
+            db.session.query(Proposal)
+            .filter_by(proposal_id=proposal_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+
+        if not proposal:
+            raise LookupError("Proposal not found")
+
+        # 5. Ensure the proposal belongs to this job.
+        if proposal.job_id != job.job_id:
+            raise ValueError("Proposal does not belong to this job")
+
+        # 6. Only pending proposals can be accepted.
+        if proposal.status != "pending":
+            raise ValueError("Only pending proposals can be accepted")
+
+        # 7. Only open jobs can be assigned.
+        if job.status != "open":
+            raise ValueError("This job is no longer open")
+
+        # 8. Prevent another contract from being created for this job.
+        existing_contract = Contract.query.filter_by(
+            job_id=job.job_id
+        ).first()
+
+        if existing_contract:
+            raise ValueError("A contract already exists for this job")
+
+        # 9. Create the contract.
+        contract = Contract(
+            proposal_id=proposal.proposal_id,
+            job_id=job.job_id,
+            client_user_id=job.client_user_id,
+            freelancer_user_id=proposal.freelancer_user_id,
+            agreed_amount=proposal.proposed_amount,
+            status="active"
+        )
+
+        db.session.add(contract)
+
+        # 10. Accept the selected proposal.
+        proposal.status = "accepted"
+
+        # 11. Reject all other pending proposals for this job.
+        (
+            Proposal.query
+            .filter(
+                Proposal.job_id == job.job_id,
+                Proposal.proposal_id != proposal.proposal_id,
+                Proposal.status == "pending"
+            )
+            .update(
+                {"status": "rejected"},
+                synchronize_session=False
+            )
+        )
+
+        # 12. Mark the job as assigned.
+        job.status = "assigned"
+
+        # 13. Save all changes together.
+        db.session.commit()
+
+        return contract
+
+    except Exception:
+        db.session.rollback()
+        raise
+
+def reject_proposal(client_user_id, proposal_id):
+    """Reject a pending proposal belonging to the client's job."""
+
+    try:
+        # 1. Find the proposal.
+        initial_proposal = db.session.get(Proposal, proposal_id)
+
+        if not initial_proposal:
+            raise LookupError("Proposal not found")
+
+        # 2. Lock the job row.
+        job = (
+            db.session.query(Job)
+            .filter_by(job_id=initial_proposal.job_id)
+            .with_for_update()
+            .first()
+        )
+
+        if not job:
+            raise LookupError("Job not found")
+
+        # 3. Verify job ownership.
+        if str(job.client_user_id) != str(client_user_id):
+            raise PermissionError(
+                "You can only reject proposals for your own jobs"
+            )
+
+        # 4. Lock and reload the proposal.
+        proposal = (
+            db.session.query(Proposal)
+            .filter_by(proposal_id=proposal_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+
+        if not proposal:
+            raise LookupError("Proposal not found")
+
+        # 5. Only pending proposals can be rejected.
+        if proposal.status != "pending":
+            raise ValueError(
+                "Only pending proposals can be rejected"
+            )
+
+        # 6. The job must still be open.
+        if job.status != "open":
+            raise ValueError(
+                "Proposals can only be rejected for open jobs"
+            )
+
+        # 7. Update the proposal.
+        proposal.status = "rejected"
+
+        # 8. Save the change.
+        db.session.commit()
+
+        return proposal
+
+    except Exception:
+        db.session.rollback()
+        raise
